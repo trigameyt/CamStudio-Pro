@@ -122,6 +122,7 @@ class MultiCamPanel(QFrame):
         self.sources.disconnect(slot)
         self.studio._next_mixer_at = 0.0
         self.studio._output_future = None
+        self.studio._reset_fast_output()
         self.refresh()
 
     def driver(self, slot):
@@ -141,6 +142,7 @@ class MultiCamPanel(QFrame):
         self.sources.configure(a, b, layout)
         self.studio._next_mixer_at = 0.0
         self.studio._output_future = None
+        self.studio._reset_fast_output()
 
     def refresh(self):
         for slot, (devices, modes, start, stop, settings, state) in self.slots.items():

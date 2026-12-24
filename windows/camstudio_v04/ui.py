@@ -153,7 +153,7 @@ class V04Controller:
         brand = label('◉  CAMSTUDIO', title=False)
         brand.setStyleSheet('font-size:19px; font-weight:800; color:#F5F4FF; padding:6px 7px;')
         nav.addWidget(brand)
-        nav.addWidget(label('PRO  /  2.0 ALPHA', muted=True))
+        nav.addWidget(label('PRO  /  2.0 ALPHA.2', muted=True))
         nav.addSpacing(20)
 
         self.stack = QStackedWidget()
@@ -196,7 +196,7 @@ class V04Controller:
         layout.addWidget(sidebar)
         layout.addWidget(self.stack, stretch=1)
         studio.setStyleSheet(studio.styleSheet() + STYLES)
-        studio.setWindowTitle('CamStudio Pro · Camera studio (V2.0 alpha.1)')
+        studio.setWindowTitle('CamStudio Pro · Camera studio (V2.0 alpha.2)')
         studio.resize(1460, 870)
         studio.setMinimumSize(960, 640)
 
@@ -297,8 +297,12 @@ class V04Controller:
         self.output_select.currentTextChanged.connect(self.studio.output_modes.setCurrentText)
         self.studio.output_modes.currentTextChanged.connect(self._sync_output)
         b.addWidget(self.output_select)
+        self.output_fps_info=label('60 FPS : sélectionne 720p / 60 FPS en entrée et en sortie. Les images répétées ne sont pas des images natives.',muted=True)
+        b.addWidget(self.output_fps_info)
+        self.output_measured=label('Cadence réelle : en attente',muted=True)
+        b.addWidget(self.output_measured)
         lay.addWidget(box)
-        self._add_advanced(lay,'Diagnostic sortie','1440p / 60 FPS dans la liste correspond à un format proposé, pas à une capture native garantie.')
+        self._add_advanced(lay,'Diagnostic sortie','La sortie 1440p reste limitée à 12 FPS dans cette version.')
 
     def _sync_output(self, new):
         self.output_select.blockSignals(True)
@@ -481,11 +485,17 @@ class V04Controller:
             self.home_fps.setText(
                 f'Images reçues : {getattr(studio,"_last_actual_receive_fps",0):.1f} FPS · '
                 f'Webcam envoyée : {getattr(studio,"_last_actual_output_fps",0):.1f} FPS '
-                '(Discord : 30 FPS conseillé)'
+                f'({getattr(studio,"_last_actual_unique_fps",0):.1f} nouvelles images/s)'
                 if studio.sources.active() else 'Flux réel : en attente de connexion'
             )
         if hasattr(self,'output_state'):
             self.output_state.setText('Webcam virtuelle : '+('active' if studio.vcam is not None else 'inactive'))
+        if hasattr(self,'output_measured'):
+            self.output_measured.setText(
+                f'Cadence réelle : {studio._last_actual_output_fps:.1f} FPS · '
+                f'{studio._last_actual_unique_fps:.1f} nouvelles images/s · '
+                f'Cible : {studio._effective_output_fps()} FPS'
+                if studio.vcam is not None else 'Cadence réelle : en attente')
         if hasattr(self,'record_status'):
             active=studio.writer is not None
             paused=active and studio.record_paused

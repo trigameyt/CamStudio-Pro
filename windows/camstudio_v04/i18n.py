@@ -417,6 +417,17 @@ FR_EN.update({
     "Téléphone déconnecté": "Phone disconnected",
 })
 
+FR_EN.update({
+    "60 FPS : sélectionne 720p / 60 FPS en entrée et en sortie. Les images répétées ne sont pas des images natives.": "60 FPS: select 720p / 60 FPS for input and output. Repeated frames are not native frames.",
+    "1440p / 12 FPS (agrandi si nécessaire)": "1440p / 12 FPS (upscaled if needed)",
+    "La sortie 1440p reste limitée à 12 FPS dans cette version.": "1440p output remains limited to 12 FPS in this version.",
+    "1440p : limité à 12 FPS dans cette version. Pour 60 FPS, sélectionne 720p / 60 FPS.": "1440p: limited to 12 FPS in this version. For 60 FPS, select 720p / 60 FPS.",
+    "Cadence réelle : en attente": "Actual cadence: waiting",
+    "Cadence réelle : ": "Actual cadence: ",
+    " nouvelles images/s": " fresh frames/s",
+    "Cible : ": "Target: ",
+})
+
 def translate(text: str, code: str | None = None) -> str:
     source=str(text)
     language=code or ACTIVE

@@ -6,6 +6,7 @@ import sys
 import time
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
 from processor import ImageSettings, PRESETS, process_frame, viewport, rotated_dimensions, output_content_bounds, source_point_from_output
 from stream import MJPEGReader
 from multicam import Sources
+from output_clock import FrameClock
 from usb_transport import open_usb_tunnel, UsbConnectionError
 from usb_monitor import UsbMonitor
 from secure_store import protect_key, reveal_key
@@ -39,8 +41,9 @@ CONFIG = APP_DIR / 'config.json'
 OUTPUT_W, OUTPUT_H, OUTPUT_FPS = 1280, 720, 30
 VIDEO_MODES = {
     '720p / 30 FPS': (1280, 720, 30),
+    '720p / 60 FPS': (1280, 720, 60),
     '1080p / 30 FPS (agrandi si nécessaire)': (1920, 1080, 30),
-    '1440p / 60 FPS (agrandi si nécessaire)': (2560, 1440, 60),
+    '1440p / 12 FPS (agrandi si nécessaire)': (2560, 1440, 12),
 }
 
 STYLE = """
@@ -190,6 +193,15 @@ class Studio(QMainWindow):
         self._last_output_delivery = 0.0
         self._output_pool = ThreadPoolExecutor(max_workers=1,thread_name_prefix="camstudio-output")
         self._output_future = None
+        self._fast_clock = FrameClock(60)
+        self._fast_output_bgr = None
+        self._fast_output_rgb = None
+        self._fast_ready = deque(maxlen=2)
+        self._fast_serial_counter = 0
+        self._fast_serial = 0
+        self._fast_sent_serial = None
+        self._output_unique_count = 0
+        self._last_actual_unique_fps = 0.
         self._preview_width, self._preview_height = 800, 450
         self._last_preview_at = 0.
         self._last_camera_ui_update_at = 0.
@@ -242,9 +254,10 @@ class Studio(QMainWindow):
         self.clock.timeout.connect(self._tick)
         self.clock.start(1000)
         self.frame_timer = QTimer(self)
-        # USB / MJPEG can supply 24-30 frames/sec. 55ms capped us at ~18 FPS.
-        # 15ms only checks the latest buffer; expensive preview is throttled below.
-        self.frame_timer.setInterval(15)
+        # A precise short timer lets the 60 FPS output clock hit 16.67ms
+        # deadlines. The 30 FPS modes retain the previous low-cost polling.
+        self.frame_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.frame_timer.setInterval(4 if self._fast_mode() else 15)
         self.frame_timer.timeout.connect(self._poll_latest_frame)
         self.frame_timer.start()
 
@@ -619,7 +632,7 @@ class Studio(QMainWindow):
         controls_l.addWidget(self.output_modes)
         self.source_resolution = self._label('Source caméra : en attente', 'Tiny')
         controls_l.addWidget(self.source_resolution)
-        controls_l.addWidget(self._label('1440p/60 : format de sortie, pas promesse de 60 images natives. Pour Nitro utiliser Go Live / partage d’écran.', 'Tiny'))
+        controls_l.addWidget(self._label('1440p : limité à 12 FPS dans cette version. Pour 60 FPS, sélectionne 720p / 60 FPS.', 'Tiny'))
         controls_l.addWidget(self._label('Codec H.264 : évolution future', 'Tiny'))
         controls_l.addStretch()
         right_scroll.setWidget(controls)
@@ -684,6 +697,8 @@ class Studio(QMainWindow):
             self.fit_combo.blockSignals(False)
         if hasattr(self, 'output_modes'):
             name=self.config.get('output_mode', '720p / 30 FPS')
+            if name == '1440p / 60 FPS (agrandi si nécessaire)':
+                name = '1440p / 12 FPS (agrandi si nécessaire)'
             self.output_modes.blockSignals(True)
             self.output_modes.setCurrentText(name if name in VIDEO_MODES else '720p / 30 FPS')
             self.output_modes.blockSignals(False)
@@ -771,6 +786,11 @@ class Studio(QMainWindow):
             self._stop_virtual()
         self.out_width, self.out_height, self.out_fps = VIDEO_MODES[name]
         self._last_output_delivery = 0.0
+        self._next_mixer_at = 0.0
+        self._reset_fast_output()
+        self._output_future = None
+        if hasattr(self,'frame_timer'):
+            self.frame_timer.setInterval(4 if self._fast_mode() else 15)
         self._render_last_frame()
         if self.worker is not None:
             self._sync_phone_mode()
@@ -915,6 +935,7 @@ class Studio(QMainWindow):
             worker.finished.connect(lambda w=worker: self._retire(w))
             worker.finished.connect(worker.deleteLater)
         self.sources.phone = None
+        self._reset_fast_output()
         self._camera_mode_synced = False
         self._close_usb_tunnel()
         self.connection_method.setEnabled(True)
@@ -944,6 +965,10 @@ class Studio(QMainWindow):
 
     def _poll_latest_frame(self):
         self._drain_output()
+        self._poll_sources()
+        self._pump_fast_output()
+
+    def _poll_sources(self):
         worker = self.worker
         if worker is not None:
             jpg = worker.pop_latest()
@@ -955,7 +980,10 @@ class Studio(QMainWindow):
         changed, arr, description = self.sources.current(now)
         if not changed:
             return
-        interval = 1/max(1, self._effective_output_fps())
+        # Poll single-input timestamps a little faster than 60 Hz so
+        # camera jitter doesn't cause needless loss before the fixed output clock.
+        mix_hz = (120 if self.sources.layout == "single" else 72) if self._fast_mode() else self._effective_output_fps()
+        interval = 1/max(1, mix_hz)
         self._next_mixer_at = max(now-interval, self._next_mixer_at)+interval
         if arr is None:
             if self._mixer_was_live:
@@ -969,6 +997,7 @@ class Studio(QMainWindow):
                     del self.last_frame
                 # Discard an in-flight frame produced before disconnection.
                 self._output_future = None
+                self._reset_fast_output()
                 self.connection_indicator.setText('● HORS LIGNE')
                 self.connection_indicator.setStyleSheet('color:#aab0c8;')
                 self.source_resolution.setText('Source caméra : en attente')
@@ -982,19 +1011,64 @@ class Studio(QMainWindow):
                 if self.vcam is not None:
                     self._stop_virtual()
             return
+        was_live = self._mixer_was_live
         self._mixer_was_live = True
         if description != self._last_mixer_description:
             self._last_mixer_description = description
             self.source_resolution.setText(description)
-        self.connection_indicator.setText('● CONNECTÉ')
-        self.connection_indicator.setStyleSheet('color:#72e2bd;')
+        # Update widgets only on a status transition, not at 60 Hz.
+        if not was_live or self.connection_indicator.styleSheet() != 'color:#72e2bd;':
+            self.connection_indicator.setText('● CONNECTÉ')
+            self.connection_indicator.setStyleSheet('color:#72e2bd;')
         self._on_mixed_frame(arr, now)
 
     def _effective_output_fps(self):
-        # Report actual frame production limits rather than invented 60 FPS.
-        # 1080p now uses the optimized processing pipeline; 1440p is still capped.
-        cap = 12 if self.out_width >= 2560 else 30
+        # 720p supports the high-cadence path; 1080p and 1440p keep
+        # conservative limits. Measure actual frames separately.
+        cap = 12 if self.out_width >= 2560 else (60 if self.out_width <= 1280 and self.out_height <= 720 else 30)
         return min(cap, self.out_fps)
+
+    def _fast_mode(self):
+        return self._effective_output_fps() == 60
+
+    def _reset_fast_output(self):
+        self._fast_clock.reset()
+        self._fast_output_rgb = None
+        self._fast_output_bgr = None
+        self._fast_ready.clear()
+        self._fast_sent_serial = None
+
+    def _pump_fast_output(self, now=None):
+        if not self._fast_mode() or not (self.vcam or (self.writer and not self.record_paused)):
+            self._fast_clock.reset()
+            return
+        if not self._fast_ready and self._fast_output_bgr is None:
+            return
+        if not self._fast_clock.due(time.monotonic() if now is None else now):
+            return
+        # A two-frame ready buffer absorbs camera/clock jitter without an
+        # unbounded queue. Reuse the last frame only if no fresh one is ready.
+        if self._fast_ready:
+            self._fast_serial, self._fast_output_bgr = self._fast_ready.popleft()
+            self._fast_output_rgb = None
+        if self.vcam:
+            try:
+                if self._fast_output_rgb is None:
+                    self._fast_output_rgb = cv2.cvtColor(self._fast_output_bgr, cv2.COLOR_BGR2RGB)
+                self.vcam.send(np.ascontiguousarray(self._fast_output_rgb))
+                self._output_sent_count += 1
+                if self._fast_sent_serial != self._fast_serial:
+                    self._output_unique_count += 1
+                    self._fast_sent_serial = self._fast_serial
+            except Exception as e:
+                self._stop_virtual()
+                self.status('Webcam virtuelle : '+str(e),'#ffa0af')
+        if self.writer and not self.record_paused:
+            try:
+                self.writer.write(self._fast_output_bgr)
+            except Exception as e:
+                self.toggle_record()
+                self.status('Enregistrement : '+str(e),'#ffa0af')
 
     def _on_jpeg(self, jpg):
         # Decode exactly the latest packet: no unbounded incoming frame queue.
@@ -1014,7 +1088,7 @@ class Studio(QMainWindow):
         external_preview = modern is not None and modern.is_external_preview_visible()
         active_preview = self.image.isVisible() or external_preview
         preview_interval=1/25 if active_preview else 1/10
-        redraw=(not (self.vcam or self.writer)) and now-self._last_preview_at>=preview_interval
+        redraw=(not (self.vcam or (self.writer and not self.record_paused))) and now-self._last_preview_at>=preview_interval
         if redraw:
             self._last_preview_at=now
         self._render_frame(arr,draw_preview=redraw)
@@ -1074,11 +1148,16 @@ class Studio(QMainWindow):
             self.last_pixmap=QPixmap.fromImage(img)
             self._update_preview()
             self.last_frame=preview
+        if self._fast_mode():
+            self._fast_serial_counter += 1
+            self._fast_ready.append((self._fast_serial_counter, output))
+            return
         if self.vcam:
             try:
                 rgb = cv2.cvtColor(output, cv2.COLOR_BGR2RGB)
                 self.vcam.send(np.ascontiguousarray(rgb))
                 self._output_sent_count += 1
+                self._output_unique_count += 1
             except Exception as e:
                 self._stop_virtual()
                 self.status('Webcam virtuelle : '+str(e),'#ffa0af')
@@ -1100,7 +1179,7 @@ class Studio(QMainWindow):
     def capture(self):
         if not hasattr(self,'last_frame'):
             self.status('Pas encore d’image à capturer','#ffa0af');return
-        folder=Path.home()/'Videos'/'CamStudioPro'
+        folder=Path.home()/'Videos'/'CamStudioProV2'
         folder.mkdir(parents=True,exist_ok=True)
         file=folder/('photo_'+datetime.now().strftime('%Y%m%d_%H%M%S')+'.png')
         # Photos are rendered at the selected output resolution on demand.
@@ -1114,6 +1193,8 @@ class Studio(QMainWindow):
         if self.writer is None:
             return
         self.record_paused = not self.record_paused
+        if not self.vcam:
+            self._fast_clock.reset()
         self.pause_btn.setText('▶  Reprendre' if self.record_paused else '⏸  Pause')
         self.status('Enregistrement en pause' if self.record_paused else
                     'Enregistrement repris dans le même fichier',
@@ -1130,7 +1211,7 @@ class Studio(QMainWindow):
             return
         if not hasattr(self,'last_frame'):
             self.status('Connecte la caméra avant l’enregistrement','#ffa0af');return
-        folder=Path.home()/'Videos'/'CamStudioPro';folder.mkdir(parents=True,exist_ok=True)
+        folder=Path.home()/'Videos'/'CamStudioProV2';folder.mkdir(parents=True,exist_ok=True)
         self.record_path=folder/('video_'+datetime.now().strftime('%Y%m%d_%H%M%S')+'.mp4')
         self.writer=cv2.VideoWriter(str(self.record_path),cv2.VideoWriter_fourcc(*'mp4v'),self._effective_output_fps(),(self.out_width,self.out_height))
         if not self.writer.isOpened():
@@ -1143,6 +1224,8 @@ class Studio(QMainWindow):
         self.pause_btn.setText('⏸  Pause')
         self.rec_btn.setText('■  Arrêter vidéo')
         self.status('Enregistrement en cours : '+str(self.record_path),'#ffa2b3')
+        if self._fast_mode():
+            self._render_last_frame()
 
     def toggle_virtual(self):
         if self.vcam:
@@ -1150,6 +1233,10 @@ class Studio(QMainWindow):
         try:
             import pyvirtualcam
             self.vcam=pyvirtualcam.Camera(width=self.out_width,height=self.out_height,fps=self._effective_output_fps(),fmt=pyvirtualcam.PixelFormat.RGB)
+            self._fast_clock.reset()
+            self._fast_sent_serial = None
+            if self._fast_mode():
+                self._render_last_frame()
             self.virtual_btn.setText('■  Arrêter webcam virtuelle')
             self.status('Webcam virtuelle active : '+self.vcam.device,'#79ddba')
         except Exception as e:
@@ -1159,6 +1246,8 @@ class Studio(QMainWindow):
         if self.vcam:
             try: self.vcam.close()
             finally: self.vcam=None
+        if self.writer is None or self.record_paused:
+            self._reset_fast_output()
         self.virtual_btn.setText('◉  Activer webcam virtuelle')
 
     def _tick(self):
@@ -1169,9 +1258,11 @@ class Studio(QMainWindow):
         if self.sources.active():
             self._last_actual_receive_fps=self.fps_count/dt
             self._last_actual_output_fps=self._output_sent_count/dt
+            self._last_actual_unique_fps=self._output_unique_count/dt
             self.status_text.setToolTip(
                 f'Capture reçue : {self._last_actual_receive_fps:.1f} FPS réels'
                 f' | webcam envoyée : {self._last_actual_output_fps:.1f} FPS'
+                f' ({self._last_actual_unique_fps:.1f} nouvelles images/s)'
                 f' | sortie configurée : {self._effective_output_fps()} FPS max'
             )
             self.source_resolution.setToolTip(
@@ -1180,6 +1271,7 @@ class Studio(QMainWindow):
             )
         self.fps_count=0
         self._output_sent_count=0
+        self._output_unique_count=0
         self.fps_t=current
 
     def _show_first_tray_notice(self):

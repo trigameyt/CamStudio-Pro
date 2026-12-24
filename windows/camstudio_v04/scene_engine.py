@@ -166,6 +166,11 @@ def _cached_image(path,modified):
 
 
 def _paint_scene(frame, scene):
+    # Plain camera scenes need no BGRA allocation or painter pass.
+    if scene['background'] == 'camera' and not any(
+            layer.get('visible', True) and layer.get('opacity', 1)
+            for layer in scene.get('layers', [])):
+        return frame
     h,w=frame.shape[:2]
     # ARGB32 on little-endian Windows uses BGRA byte order, compatible with cv2.
     bgra=cv2.cvtColor(frame,cv2.COLOR_BGR2BGRA)
@@ -186,6 +191,7 @@ def _paint_scene(frame, scene):
             path=Path(layer.get('path',''))
             try:
                 if not path.is_file():
+                    painter.restore()
                     continue
                 image=_cached_image(str(path),path.stat().st_mtime_ns)
             except OSError:

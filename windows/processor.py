@@ -89,16 +89,22 @@ def process_frame(frame: np.ndarray, s: ImageSettings, width: int = 1280, height
     x, y, cw, ch = viewport(w, h, s, width, height)
     frame = frame[y:y + ch, x:x + cw]
     if s.fit_mode == 'cover':
-        frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA if cw > width else cv2.INTER_LINEAR)
+        if (cw,ch) == (width,height):
+            frame = frame.copy()
+        else:
+            frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA if cw > width else cv2.INTER_LINEAR)
     else:
         # Use the actual cropped dimensions to preserve the correct aspect ratio.
         scale = min(width / cw, height / ch)
         ow = min(width, max(1, round(cw * scale)))
         oh = min(height, max(1, round(ch * scale)))
         bx, by = (width - ow) // 2, (height - oh) // 2
-        canvas = np.zeros((height, width, 3), dtype=np.uint8)
-        canvas[by:by + oh, bx:bx + ow] = cv2.resize(frame, (ow, oh), interpolation=cv2.INTER_AREA if cw > ow else cv2.INTER_LINEAR)
-        frame = canvas
+        if (cw,ch) == (width,height):
+            frame = frame.copy()
+        else:
+            canvas = np.zeros((height, width, 3), dtype=np.uint8)
+            canvas[by:by + oh, bx:bx + ow] = cv2.resize(frame, (ow, oh), interpolation=cv2.INTER_AREA if cw > ow else cv2.INTER_LINEAR)
+            frame = canvas
     if s.contrast != 100 or s.brightness:
         # 256-byte OpenCV LUT replaces multiple full-resolution float32 buffers.
         table = np.clip(
