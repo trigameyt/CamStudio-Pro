@@ -21,11 +21,15 @@ class FakeCapture:
     def __init__(self, *args):
         self.released = False
         self.props = {}
+        self.calls = []
     def isOpened(self):
         return True
     def set(self, prop, val):
+        self.calls.append(prop)
         self.props[prop] = val
         return True
+    def get(self, prop):
+        return self.props.get(prop, 0)
     def read(self):
         time.sleep(.02)
         return True, color((220, 30, 10))
@@ -92,6 +96,8 @@ class MixerTests(unittest.TestCase):
         self.assertIsNotNone(worker.snapshot())
         self.assertEqual(driver.props[cv2.CAP_PROP_FRAME_WIDTH], 1920)
         self.assertEqual(driver.props[cv2.CAP_PROP_FPS], 30)
+        self.assertEqual(driver.calls[-1], cv2.CAP_PROP_FOURCC)
+        self.assertIn("MJPG", worker.status())
         worker.stop()
         self.assertIsNone(worker.snapshot())
         deadline = time.monotonic()+2
@@ -113,6 +119,8 @@ class MixerTests(unittest.TestCase):
             w._really_quit = True
             w._tray_enabled = False
             w.usb_monitor.stop()
+            # Explicit calls drive this integration test; do not race the real timer.
+            w.frame_timer.stop()
             w._save_config = lambda: None
             w.settings.mirror = False
             w.sources.set_phone(color((0,0,255)))

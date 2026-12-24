@@ -45,3 +45,6 @@ Suite V2 : contrôles matériels par caméra, sauvegarde des dispositions multic
 - Fermeture du pilote et réouverture à l'autre format : réussies.
 - La cadence reste un blocage avant validation. La comparaison des backends n'a pas abouti ; ne pas conclure que la caméra elle-même est défectueuse.
 - Aucun enregistrement ni transfert de trame pendant ces essais.
+
+### Diagnostic de la cadence
+Le pilote Brio 500 annonce YUY2 limité à 5 FPS en 1080p et 10 FPS en 720p. OpenCV repassait à YUY2 lorsqu'il modifiait les dimensions après avoir demandé MJPEG. Le correctif règle les dimensions et la fréquence avant de demander MJPG en dernier, et affiche le codec négocié. Un essai DirectShow indépendant a livré 30 FPS en 1080p MJPEG. Les essais avant désactivation du HDR livraient seulement 30 FPS en 720p alors que 60 FPS étaient demandés ; la cause de cette seconde limitation restait à confirmer.

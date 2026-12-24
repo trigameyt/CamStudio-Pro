@@ -83,10 +83,22 @@ class Webcam:
                 self._report("Impossible d’ouvrir cette webcam (occupée ou débranchée).")
                 return
             w, h, fps = self.mode
-            for prop, value in ((cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG")),
-                                (cv2.CAP_PROP_FRAME_WIDTH, w), (cv2.CAP_PROP_FRAME_HEIGHT, h),
-                                (cv2.CAP_PROP_FPS, fps)):
+            # DirectShow restarts the graph when dimensions or FPS change.
+            # Setting MJPG first silently reverted the Brio 500 to YUY2,
+            # whose limits are 1080p/5 and 720p/10. Set codec last.
+            for prop, value in ((cv2.CAP_PROP_FRAME_WIDTH, w), (cv2.CAP_PROP_FRAME_HEIGHT, h),
+                                (cv2.CAP_PROP_FPS, fps),
+                                (cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))):
                 cap.set(prop, value)
+            codec = ""
+            try:
+                value = int(cap.get(cv2.CAP_PROP_FOURCC))
+                codec = ''.join(chr((value >> (8*i)) & 255) for i in range(4))
+                if not codec.isascii() or not codec.isalnum():
+                    codec = ""
+            except (AttributeError, TypeError, ValueError, cv2.error):
+                pass
+            codec_label = f" · {codec}" if codec else ""
             self._report("En attente d’image…")
             failures = 0
             count, started = 0, time.monotonic()
@@ -119,7 +131,8 @@ class Webcam:
                     if self._stop.is_set():
                         break
                     self._latest = (stamp, frame)
-                    self._status = f"{frame.shape[1]} × {frame.shape[0]} · {measured:.1f} FPS" if measured else f"{frame.shape[1]} × {frame.shape[0]} · direct"
+                    self._status = (f"{frame.shape[1]} × {frame.shape[0]} · {measured:.1f} FPS" if measured else
+                                    f"{frame.shape[1]} × {frame.shape[0]} · direct") + codec_label
         except Exception as exc:
             self._report(f"Erreur webcam : {str(exc)[:100]}")
         finally:
