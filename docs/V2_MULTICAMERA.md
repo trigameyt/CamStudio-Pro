@@ -37,3 +37,11 @@ Les nouveaux libellés sont FR/EN ; les autres langues conservent leur interface
 À valider sur une vraie Brio 500 : ouverture 1080p/30, demande 720p/60, réouverture après débranchement, disponibilité des réglages matériels, simultanéité avec le téléphone ainsi que sortie Discord/OBS et enregistrement réel. Aucun de ces essais matériels n'est déclaré réussi sans caméra connectée.
 
 Suite V2 : contrôles matériels par caméra, sauvegarde des dispositions multicaméra par scène, transitions entre sources, auto-cadrage, amélioration de la cadence de sortie et paquet Windows.
+
+### Essai matériel Brio 500 (24 décembre 2026)
+- Détection DirectShow par nom : réussie.
+- 1920 × 1080 demandé à 30 FPS : résolution réelle correcte, cadence mesurée environ 5 FPS.
+- 1280 × 720 demandé à 60 FPS : résolution réelle correcte, cadence mesurée environ 10 FPS.
+- Fermeture du pilote et réouverture à l'autre format : réussies.
+- La cadence reste un blocage avant validation. La comparaison des backends n'a pas abouti ; ne pas conclure que la caméra elle-même est défectueuse.
+- Aucun enregistrement ni transfert de trame pendant ces essais.
