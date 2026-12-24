@@ -40,7 +40,7 @@ BASE = {
 
 
 def storage_path(base=None):
-    return Path(base) if base else Path(os.getenv('APPDATA',str(Path.home()))) / 'CamStudioPro' / 'scenes.json'
+    return Path(base) if base else Path(os.getenv('APPDATA',str(Path.home()))) / 'CamStudioProV2' / 'scenes.json'
 
 
 def _sanitize_layer(raw):

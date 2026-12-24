@@ -390,6 +390,33 @@ FR_EN.update({
     ' photo(s)':' photo(s)',
 })
 
+FR_EN.update({
+    "Webcams USB / multicaméra": "USB webcams / multicamera",
+    "Connecte jusqu’à deux webcams USB en plus du téléphone. La vidéo reste locale.": "Connect up to two USB webcams alongside your phone. Video stays local.",
+    "Détecter les webcams": "Detect webcams",
+    "Clique sur Détecter les webcams pour commencer.": "Click Detect webcams to begin.",
+    "Détection impossible : ": "Detection failed: ",
+    "Webcams détectées : ": "Webcams detected: ",
+    "Webcam introuvable. Relance la détection.": "Webcam not found. Scan again.",
+    "Aucune webcam USB détectée. Vérifie le câble USB.": "No USB webcam found. Check the USB cable.",
+    "Ouvrir": "Open", "Fermer": "Close", "Réglages du pilote": "Driver settings",
+    "Déconnectée": "Disconnected", "Ouverture…": "Opening…",
+    "En attente d’image…": "Waiting for video…",
+    "Impossible d’ouvrir cette webcam (occupée ou débranchée).": "Cannot open this webcam (busy or unplugged).",
+    "Webcam inaccessible. Rebranche-la puis reconnecte.": "Webcam unavailable. Replug it and reconnect.",
+    "Erreur webcam : ": "Webcam error: ",
+    "Réglages du pilote non disponibles.": "Driver settings unavailable.",
+    "Composition de la vidéo": "Video composition", "Automatique": "Automatic",
+    "Téléphone": "Phone", "Plein écran": "Full screen", "Côte à côte": "Side by side",
+    "Incrustation": "Picture in picture", "Source principale": "Primary source",
+    "Source secondaire": "Secondary source", "Disposition": "Layout",
+    "Choisis deux sources différentes.": "Choose two different sources.",
+    "En mode multicaméra, choisis une source principale précise.": "For multicamera, choose a specific primary source.",
+    "Voir le retour vidéo": "Open video preview", "Gérer les caméras": "Manage cameras",
+    "Prêt — ouvre une webcam USB ou connecte ton téléphone": "Ready — open a USB webcam or connect your phone",
+    "Téléphone déconnecté": "Phone disconnected",
+})
+
 def translate(text: str, code: str | None = None) -> str:
     source=str(text)
     language=code or ACTIVE

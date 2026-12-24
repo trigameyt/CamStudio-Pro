@@ -1,6 +1,6 @@
 """Local recording gallery for CamStudio Pro.
 
-Recordings never leave the PC. Only local files from ~/Videos/CamStudioPro
+Recordings never leave the PC. Only local files from ~/Videos/CamStudioProV2
 are indexed, and thumbnails are kept in memory, not written to disk.
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ ALL_SUFFIXES = VIDEO_SUFFIXES | PHOTO_SUFFIXES
 
 
 def recordings_folder() -> Path:
-    return Path.home() / 'Videos' / 'CamStudioPro'
+    return Path.home() / 'Videos' / 'CamStudioProV2'
 
 
 @dataclass(frozen=True)

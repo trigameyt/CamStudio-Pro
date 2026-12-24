@@ -14,6 +14,18 @@ from app import Studio,STYLE,WheelSafeSlider
 from camstudio_v04.controls import VideoSeekSlider
 from camstudio_v04.recordings import RecordingGallery,Recording,VideoViewer,_thumbnail
 
+# Generate local, disposable fixtures instead of requiring personal recordings.
+from camstudio_v04 import recordings as gallery_module
+fixture_dir=TemporaryDirectory()
+fixture_path=Path(fixture_dir.name)
+gallery_module.recordings_folder=lambda:fixture_path
+for i in range(2):
+    image=np.full((240,320,3),60+i*70,np.uint8)
+    assert cv2.imwrite(str(fixture_path/f'photo_{i}.png'),image)
+    writer=cv2.VideoWriter(str(fixture_path/f'video_{i}.mp4'),cv2.VideoWriter_fourcc(*'mp4v'),30,(320,240))
+    assert writer.isOpened()
+    for _ in range(3): writer.write(image)
+    writer.release()
 app=QApplication(sys.argv);app.setStyle("Fusion");app.setStyleSheet(STYLE)
 w=Studio();w._save_config=lambda:None;w._really_quit=True;w._tray_enabled=False
 w.show();app.processEvents()

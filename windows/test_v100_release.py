@@ -16,8 +16,8 @@ from secure_store import protect_key,reveal_key
 from single_instance import InstanceGuard,server_name
 from usb_monitor import usb_device_state
 
-assert reveal_key(protect_key('ONLY-TEST-PAIRING-KEY'))=='ONLY-TEST-PAIRING-KEY'
-assert 'ONLY-TEST-PAIRING-KEY' not in protect_key('ONLY-TEST-PAIRING-KEY')
+assert reveal_key(protect_key('A1B2C3D4E5F60123456789ABCDEF0123'))=='A1B2C3D4E5F60123456789ABCDEF0123'
+assert 'A1B2C3D4E5F60123456789ABCDEF0123' not in protect_key('A1B2C3D4E5F60123456789ABCDEF0123')
 print('DPAPI_USER_BOUND_KEY_OK',flush=True)
 
 with tempfile.TemporaryDirectory() as temp:
@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as temp:
     w.show()
     app.processEvents()
     w.host.setText('192.0.2.55')
-    w.key.setText('ONLY-TEST-PAIRING-KEY')
+    w.key.setText('A1B2C3D4E5F60123456789ABCDEF0123')
     w.connection_method.setCurrentIndex(1)
     w.sliders['contrast'].setValue(126)
     w.sliders['sharpness'].setValue(28)
@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory() as temp:
         time.sleep(.025)
     assert module.CONFIG.is_file()
     raw=module.CONFIG.read_text(encoding='utf-8')
-    assert 'ONLY-TEST-PAIRING-KEY' not in raw
+    assert 'A1B2C3D4E5F60123456789ABCDEF0123' not in raw
     payload=json.loads(raw)
     assert payload.get('key_protected','').startswith('dpapi:')
     assert payload['last_settings']['contrast']==126
@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory() as temp:
     restore._tray_enabled=False
     restore.usb_monitor.stop()
     assert restore.host.text()=='192.0.2.55'
-    assert restore.key.text()=='ONLY-TEST-PAIRING-KEY'
+    assert restore.key.text()=='A1B2C3D4E5F60123456789ABCDEF0123'
     assert restore.connection_method.currentIndex()==1
     assert restore.sliders['contrast'].value()==126
     assert restore.sliders['sharpness'].value()==28

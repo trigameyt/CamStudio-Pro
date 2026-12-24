@@ -20,6 +20,7 @@ from .features import PAGES
 from .preferences import load_prefs, save_prefs
 from .recordings import RecordingGallery
 from .scene_editor import SceneEditor
+from .multicam_panel import MultiCamPanel
 from .i18n import LANGUAGES,apply_tree,translate
 
 STYLES = '''
@@ -152,7 +153,7 @@ class V04Controller:
         brand = label('◉  CAMSTUDIO', title=False)
         brand.setStyleSheet('font-size:19px; font-weight:800; color:#F5F4FF; padding:6px 7px;')
         nav.addWidget(brand)
-        nav.addWidget(label('PRO  /  1.0 RC', muted=True))
+        nav.addWidget(label('PRO  /  2.0 ALPHA', muted=True))
         nav.addSpacing(20)
 
         self.stack = QStackedWidget()
@@ -195,7 +196,7 @@ class V04Controller:
         layout.addWidget(sidebar)
         layout.addWidget(self.stack, stretch=1)
         studio.setStyleSheet(studio.styleSheet() + STYLES)
-        studio.setWindowTitle('CamStudio Pro · Camera studio (V1.0)')
+        studio.setWindowTitle('CamStudio Pro · Camera studio (V2.0 alpha.1)')
         studio.resize(1460, 870)
         studio.setMinimumSize(960, 640)
 
@@ -237,8 +238,7 @@ class V04Controller:
         self.home_diagnostics = label('Diagnostic : aucune source', muted=True)
         inside.addWidget(self.home_diagnostics)
         row = QHBoxLayout()
-        row.addWidget(button('Connecter la caméra', self.studio.connect_camera, True))
-        row.addWidget(button('Déconnecter', self.studio.disconnect_camera))
+        row.addWidget(button('Gérer les caméras', lambda: self.go('connections'), True))
         row.addWidget(button('Capture photo', self.studio.capture))
         inside.addLayout(row)
         lay.addWidget(hero)
@@ -324,6 +324,8 @@ class V04Controller:
         self._add_advanced(lay,'Enregistrement pro','H.264/H.265 matériel, choix du débit et des codecs : futures évolutions.')
 
     def _make_connections(self, lay):
+        self.multicam_panel = MultiCamPanel(self.studio)
+        lay.addWidget(self.multicam_panel)
         box,b=card('Connexion du téléphone','Les identifiants restent stockés uniquement dans ton profil utilisateur local.')
         self.conn_info=label('Statut : hors ligne',muted=True)
         b.addWidget(self.conn_info)
@@ -469,7 +471,7 @@ class V04Controller:
     def refresh(self):
         studio=self.studio
         if hasattr(self,'home_conn'):
-            connected=studio.worker is not None
+            connected=studio.sources.active()
             self.home_conn.setText('● Caméra '+('connectée' if connected else 'hors ligne'))
             self.home_batt.setText(studio.battery_label.text())
             width=getattr(studio,'out_width',0)
@@ -480,7 +482,7 @@ class V04Controller:
                 f'Images reçues : {getattr(studio,"_last_actual_receive_fps",0):.1f} FPS · '
                 f'Webcam envoyée : {getattr(studio,"_last_actual_output_fps",0):.1f} FPS '
                 '(Discord : 30 FPS conseillé)'
-                if studio.worker is not None else 'Flux réel : en attente de connexion'
+                if studio.sources.active() else 'Flux réel : en attente de connexion'
             )
         if hasattr(self,'output_state'):
             self.output_state.setText('Webcam virtuelle : '+('active' if studio.vcam is not None else 'inactive'))
@@ -499,6 +501,8 @@ class V04Controller:
                 self.home_diagnostics.setText(f'Capture : {raw.shape[1]} × {raw.shape[0]} · sortie vidéo : {studio.out_width} × {studio.out_height}')
         if hasattr(self,'conn_info'):
             self.conn_info.setText('Statut : '+('connecté' if studio.worker is not None else 'hors ligne'))
+        if hasattr(self,'multicam_panel'):
+            self.multicam_panel.refresh()
         # Status changes made by the camera reader also receive translation.
         apply_tree(studio,self.prefs.get('language','en'))
 

@@ -17,7 +17,7 @@ def preference_path(base: Path | None = None) -> Path:
     if base is not None:
         return Path(base) / PREF_FILENAME
     local = os.environ.get('APPDATA')
-    return (Path(local) if local else Path.home() / '.camstudiopro') / 'CamStudioPro' / PREF_FILENAME
+    return (Path(local) if local else Path.home() / '.camstudiopro') / 'CamStudioProV2' / PREF_FILENAME
 
 def normalize_prefs(values: object) -> dict[str, bool | str]:
     clean = DEFAULT_PREFS.copy()

@@ -1,3 +1,5 @@
+> **V2.0.0-alpha.1 (experimental branch)**: see the [Windows multicamera guide](docs/V2_MULTICAMERA.md). The V1 documentation below remains the stable reference.
+
 # CamStudio Pro — use an Android phone as a Windows webcam
 
 ## Built with AI assistance

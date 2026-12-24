@@ -1,4 +1,4 @@
-"""CamStudio Pro V1.0 - Windows receiver, scenes, capture and virtual webcam."""
+"""CamStudio Pro V2.0 alpha - Windows receiver, scenes, capture and virtual webcam."""
 from __future__ import annotations
 import json
 import os
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from processor import ImageSettings, PRESETS, process_frame, viewport, rotated_dimensions, output_content_bounds, source_point_from_output
 from stream import MJPEGReader
+from multicam import Sources
 from usb_transport import open_usb_tunnel, UsbConnectionError
 from usb_monitor import UsbMonitor
 from secure_store import protect_key, reveal_key
@@ -33,7 +34,7 @@ from single_instance import InstanceGuard
 from camstudio_v04.controls import ClickJumpSlider
 from camstudio_v04.scene_engine import SceneStore, process_with_scene
 
-APP_DIR = Path(os.getenv('APPDATA', str(Path.home()))) / 'CamStudioPro'
+APP_DIR = Path(os.getenv('APPDATA', str(Path.home()))) / 'CamStudioProV2'
 CONFIG = APP_DIR / 'config.json'
 OUTPUT_W, OUTPUT_H, OUTPUT_FPS = 1280, 720, 30
 VIDEO_MODES = {
@@ -175,6 +176,10 @@ class Studio(QMainWindow):
         self.resize(1480, 870)
         self.setMinimumSize(940, 670)
         self.worker = None
+        self.sources = Sources()
+        self._mixer_was_live = False
+        self._next_mixer_at = 0.0
+        self._last_mixer_description = ''
         self.usb_tunnel = None
         self._active_base_url = None
         self.retired_workers = []
@@ -232,7 +237,7 @@ class Studio(QMainWindow):
         self.usb_monitor.detected.connect(self._usb_probe_result)
         self._fully_ready=True
         self.usb_monitor.start()
-        self.status('Prêt — connecte ton application Android CamStudio Pro', '#b1b6cd')
+        self.status('Prêt — ouvre une webcam USB ou connecte ton téléphone', '#b1b6cd')
         self.clock = QTimer(self)
         self.clock.timeout.connect(self._tick)
         self.clock.start(1000)
@@ -896,6 +901,7 @@ class Studio(QMainWindow):
             self.worker=None
             self.connection_method.setEnabled(True)
             self._close_usb_tunnel()
+            self.sources.phone = None
 
     def disconnect_camera(self,manual=True):
         if manual and getattr(self,'_fully_ready',False):
@@ -908,12 +914,13 @@ class Studio(QMainWindow):
             self.retired_workers.append(worker)
             worker.finished.connect(lambda w=worker: self._retire(w))
             worker.finished.connect(worker.deleteLater)
+        self.sources.phone = None
         self._camera_mode_synced = False
         self._close_usb_tunnel()
         self.connection_method.setEnabled(True)
         self.connection_indicator.setText('● HORS LIGNE')
         self.battery_label.setText('🔋 --%')
-        self.status('Caméra déconnectée')
+        self.status('Téléphone déconnecté')
 
     def _retire(self, worker):
         if worker in self.retired_workers:
@@ -938,11 +945,50 @@ class Studio(QMainWindow):
     def _poll_latest_frame(self):
         self._drain_output()
         worker = self.worker
-        if worker is None:
+        if worker is not None:
+            jpg = worker.pop_latest()
+            if jpg:
+                self._on_jpeg(jpg)
+        now = time.monotonic()
+        if now < self._next_mixer_at:
             return
-        jpg = worker.pop_latest()
-        if jpg:
-            self._on_jpeg(jpg)
+        changed, arr, description = self.sources.current(now)
+        if not changed:
+            return
+        interval = 1/max(1, self._effective_output_fps())
+        self._next_mixer_at = max(now-interval, self._next_mixer_at)+interval
+        if arr is None:
+            if self._mixer_was_live:
+                self._mixer_was_live = False
+                self._last_mixer_description = ''
+                self.last_raw_frame = None
+                self.last_pixmap = None
+                self.image.clear()
+                self.image.setText('Aucune caméra connectée')
+                if hasattr(self, 'last_frame'):
+                    del self.last_frame
+                # Discard an in-flight frame produced before disconnection.
+                self._output_future = None
+                self.connection_indicator.setText('● HORS LIGNE')
+                self.connection_indicator.setStyleSheet('color:#aab0c8;')
+                self.source_resolution.setText('Source caméra : en attente')
+                modern = getattr(self, '_modern_ui', None)
+                if modern is not None:
+                    for preview in (modern.home_preview, modern.studio_preview):
+                        preview.clear()
+                        preview.setText('Aucune caméra connectée')
+                if self.writer is not None and not self.record_paused:
+                    self.pause_record()
+                if self.vcam is not None:
+                    self._stop_virtual()
+            return
+        self._mixer_was_live = True
+        if description != self._last_mixer_description:
+            self._last_mixer_description = description
+            self.source_resolution.setText(description)
+        self.connection_indicator.setText('● CONNECTÉ')
+        self.connection_indicator.setStyleSheet('color:#72e2bd;')
+        self._on_mixed_frame(arr, now)
 
     def _effective_output_fps(self):
         # Report actual frame production limits rather than invented 60 FPS.
@@ -954,8 +1000,13 @@ class Studio(QMainWindow):
         # Decode exactly the latest packet: no unbounded incoming frame queue.
         arr=cv2.imdecode(np.frombuffer(jpg,np.uint8),cv2.IMREAD_COLOR)
         if arr is None: return
+        self.sources.set_phone(arr)
+        if not self._camera_mode_synced:
+            self._camera_mode_synced=True
+            self._sync_phone_mode()
+
+    def _on_mixed_frame(self, arr, now):
         self.last_raw_frame=arr
-        now=time.monotonic()
         self.fps_count+=1
         # Avoid repainting/processing the preview on every USB packet.
         # Always schedule frames for the virtual camera, independently of preview.
@@ -967,14 +1018,7 @@ class Studio(QMainWindow):
         if redraw:
             self._last_preview_at=now
         self._render_frame(arr,draw_preview=redraw)
-        if now-self._last_camera_ui_update_at>=.4:
-            self._last_camera_ui_update_at=now
-            self.source_resolution.setText(f'Source caméra : {arr.shape[1]} × {arr.shape[0]} (flux JPEG)')
-            self.connection_indicator.setText('● CONNECTÉ')
-            self.connection_indicator.setStyleSheet('color: #72e2bd;')
-        if not self._camera_mode_synced:
-            self._camera_mode_synced=True
-            self._sync_phone_mode()
+
 
     def _render_frame(self, arr, draw_preview=True):
         if draw_preview:
@@ -1122,7 +1166,7 @@ class Studio(QMainWindow):
         if self._clock_ticks % 7 == 1:
             self._poll_battery()
         current=time.monotonic();dt=max(.001,current-self.fps_t)
-        if self.worker:
+        if self.sources.active():
             self._last_actual_receive_fps=self.fps_count/dt
             self._last_actual_output_fps=self._output_sent_count/dt
             self.status_text.setToolTip(
@@ -1185,6 +1229,7 @@ class Studio(QMainWindow):
         if hasattr(self,'_autosave_timer'):
             self._autosave_timer.stop()
         self.disconnect_camera(manual=False)
+        self.sources.close()
         for worker in self.retired_workers:
             worker.wait(4500)
         if self.writer: self.writer.release();self.writer=None

@@ -1,3 +1,5 @@
+> **V2.0.0-alpha.1 (branche expérimentale)** : voir [le guide multicaméra Windows](docs/V2_MULTICAMERA.md). La V1 ci-dessous reste la référence stable.
+
 # CamStudio Pro — Android webcam for Windows
 
 ## Développé avec l'aide de l'intelligence artificielle

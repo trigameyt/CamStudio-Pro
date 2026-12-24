@@ -16,7 +16,7 @@ def server_name():
     ident=f'{getpass.getuser()}|{os.path.expanduser("~")}'
     testing=os.getenv('CAMSTUDIO_INSTANCE_NAMESPACE','')
     digest=hashlib.sha256((ident+testing).encode('utf-8')).hexdigest()[:20]
-    return 'CamStudioPro-V1-'+digest
+    return 'CamStudioPro-V2-'+digest
 
 
 class InstanceGuard(QObject):
